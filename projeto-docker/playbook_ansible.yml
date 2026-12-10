@@ -1,0 +1,90 @@
+
+---
+- name: Configurar Docker e WordPress
+  hosts: all
+  become: true
+
+  tasks:
+    - name: Atualizar a lista de pacotes
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Atualizar o sistema operacional
+      ansible.builtin.apt:
+        upgrade: safe
+
+    - name: Instalar dependências
+      ansible.builtin.apt:
+        name:
+          - ca-certificates
+          - curl
+        state: present
+
+    - name: Criar diretório de chaves do APT
+      ansible.builtin.file:
+        path: /etc/apt/keyrings
+        state: directory
+        mode: "0755"
+
+    - name: Adicionar chave GPG do Docker
+      ansible.builtin.get_url:
+        url: https://download.docker.com/linux/debian/gpg
+        dest: /etc/apt/keyrings/docker.asc
+        mode: "0644"
+
+    - name: Adicionar repositório oficial do Docker
+      ansible.builtin.apt_repository:
+        repo: "deb [arch=amd64 signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/debian bookworm stable"
+        filename: docker
+        state: present
+
+    - name: Atualizar pacotes após adicionar o repositório
+      ansible.builtin.apt:
+        update_cache: true
+
+    - name: Instalar Docker e Docker Compose
+      ansible.builtin.apt:
+        name:
+          - docker-ce
+          - docker-ce-cli
+          - containerd.io
+          - docker-buildx-plugin
+          - docker-compose-plugin
+        state: present
+
+    - name: Habilitar e iniciar o Docker
+      ansible.builtin.systemd:
+        name: docker
+        enabled: true
+        state: started
+
+    - name: Verificar versão do Docker Compose
+      ansible.builtin.command:
+        cmd: docker compose version
+      register: compose_version
+      changed_when: false
+
+    - name: Exigir Docker Compose versão 5
+      ansible.builtin.assert:
+        that:
+          - "'v5.' in compose_version.stdout"
+        fail_msg: "A versão instalada do Docker Compose não é a versão 5."
+        success_msg: "Docker Compose versão 5 confirmado."
+
+    - name: Criar diretório do projeto
+      ansible.builtin.file:
+        path: /opt/wordpress
+        state: directory
+        mode: "0755"
+
+    - name: Copiar arquivo Docker Compose para a VM
+      ansible.builtin.copy:
+        src: docker-compose.yml
+        dest: /opt/wordpress/docker-compose.yml
+        mode: "0644"
+
+    - name: Inicializar os containers
+      ansible.builtin.command:
+        cmd: docker compose -f /opt/wordpress/docker-compose.yml up -d
+      register: compose_result
+      changed_when: "'Started' in compose_result.stdout or 'Created' in compose_result.stdout"
